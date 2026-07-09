@@ -9,6 +9,7 @@ if isinstance(sys.modules.get("qgis.core"), MagicMock):
     pytest.skip("QGIS not available", allow_module_level=True)
 
 from qgis.core import (  # noqa: E402
+    QgsApplication,
     QgsFeature,
     QgsFeatureRequest,
     QgsGeometry,
@@ -226,3 +227,53 @@ def test_comment_textchanged_starts_timer(started_plugin):
     plugin._comment_save_timer.stop()
     plugin.comment_box.setPlainText("debounced")
     assert plugin._comment_save_timer.isActive()
+
+
+# ------------------------------------------------------------------ preview table
+
+
+def test_refresh_attribute_table_distinguishes_null_from_empty_string():
+    """Regression test: NULL and empty string used to both render as "",
+    making them indistinguishable in the preview panel (and silently
+    breaking flash-on-change detection between the two states, since both
+    collapsed to the same value). NULL should render as QGIS's configured
+    null representation, styled distinctly (italic).
+
+    Builds the plugin directly with a bare mock `iface` rather than going
+    through build_dock()/show_dock(), since this only exercises
+    refresh_attribute_table() and doesn't need a real main window.
+    """
+    from types import SimpleNamespace
+
+    from check_a_kea.check_a_kea import CheckAKea
+    from core.constants import KEY_DISPLAY_FIELDS
+
+    layer = QgsVectorLayer(
+        "Point?crs=EPSG:4326&field=null_field:string&field=empty_field:string",
+        "null_test_layer",
+        "memory",
+    )
+    feature = QgsFeature(layer.fields())
+    feature.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(0, 0)))
+    feature.setAttribute("null_field", None)
+    feature.setAttribute("empty_field", "")
+
+    plugin = CheckAKea(MagicMock())
+    plugin.attribute_table = plugin._build_attribute_table()
+    plugin.session = SimpleNamespace(layer=layer)
+    plugin.config[KEY_DISPLAY_FIELDS] = ["null_field", "empty_field"]
+
+    plugin.refresh_attribute_table(feature)
+
+    rows = {
+        plugin.attribute_table.item(r, 0).text(): plugin.attribute_table.item(r, 1)
+        for r in range(plugin.attribute_table.rowCount())
+    }
+    null_item = rows["null_field"]
+    empty_item = rows["empty_field"]
+
+    assert null_item.text() != empty_item.text()
+    assert null_item.text() == QgsApplication.nullRepresentation()
+    assert empty_item.text() == ""
+    assert null_item.font().italic()
+    assert not empty_item.font().italic()

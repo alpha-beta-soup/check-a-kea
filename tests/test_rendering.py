@@ -36,6 +36,15 @@ def test_null_value_displays_null_symbol():
     assert "NULL" in html
 
 
+def test_null_value_rendered_italic():
+    """Regression test: NULL used to render as the ∅ symbol; it's now literal
+    italic "NULL" text, matching QGIS's own nullable-widget convention. A
+    plain "NULL" in html substring check wouldn't catch a regression back to
+    the symbol or a loss of the italic styling."""
+    html = kbd_table([("1", None)])
+    assert "<i>NULL</i>" in html
+
+
 def test_null_value_active_when_null_active():
     html = kbd_table([("1", None)], null_active=True)
     assert "color: black" in html

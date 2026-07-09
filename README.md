@@ -18,6 +18,8 @@ It lets you:
 - auto-advance after each feature is validated
 - use multi-key shortcuts (rather than only single buttons)
 
+![Validating a feature: map canvas, the Check-a-Kea dock (feature preview, comment box, keyboard shortcuts), and the QGIS attribute table kept in sync](docs/img/validation.png)
+
 ## Setup
 
 Your layer needs a field for validation values. If you want to use comments, your layer should also have a text field for that.
@@ -33,11 +35,17 @@ Settings are split into two tabs:
 | Setting | Description |
 |---|---|
 | Layer | The vector layer whose features will be validated. |
-| Validation field | Attribute field that receives the validation value. Select an existing field or choose *Create field…* to add one. |
-| Comment field | Attribute field that receives optional free-text comments. Set to *— none —* to hide the comment box, or *Create field…* to add one. |
+| Validation field | Attribute field that receives the validation value. Select an existing field or choose *Add field…* to create one. |
+| Comment field | Text attribute field that receives optional free-text comments. Set to *— none —* to hide the comment box, or *Add field…* to create one. |
 | Unvalidated filter | QGIS expression used to select features for validation. Leave blank to include all features. |
 | Display fields | Attributes shown in the feature preview panel. Use *Select all* to show everything; leave blank to hide the preview entirely. |
 | Shortcuts | Keyboard shortcuts and the values they write to the validation field. |
+
+Field dropdowns show an icon for each field's type. Choosing *Add field…* opens a dialog for the field's name, alias, type, length/precision, and comment depending on what the layer's data source actually supports.
+
+The comment field dropdown only allows text fields.
+
+![The Settings tab: layer, validation/comment field pickers with type icons, unvalidated filter, display fields, and the shortcuts table](docs/img/settings.png)
 
 **Preferences** (saved in QGIS user settings — shared across all projects):
 
@@ -47,6 +55,10 @@ Settings are split into two tabs:
 | Auto-advance | If enabled, the plugin moves to the next feature after a shortcut is pressed. |
 | Auto-advance delay | Delay in milliseconds before auto-advancing. |
 | Auto-identify | Automatically "identifies" the current feature using the built-in identify tool as you navigate. |
+| Flash changes | If enabled, briefly highlights preview fields that changed value after validating. |
+| Flash duration | How long the highlight lasts, in milliseconds. |
+
+![The Preferences tab: zoom buffer, auto-advance, auto-identify, and flash-changes settings](docs/img/preferences.png)
 
 ## Usage
 
@@ -104,13 +116,17 @@ Shortcut keys are entered as plain text and normalised automatically:
 
 ### NULL shortcuts
 
-Any shortcut value can be set to **NULL** (∅) using the checkbox in the shortcuts table. When activated, the shortcut clears the validation field rather than writing a string value.
+Any shortcut value can be set to *NULL* using the checkbox in the shortcuts table. When activated, the shortcut clears the validation field rather than writing a value.
+
+### Date & Time values
+
+If the validation field is a Date & Time field, shortcut values are always written in UTC. The local time on your computer isn't necessarily meaningful for where the feature actually is, so the time you enter is taken as-is and tagged UTC rather than being converted from your machine's timezone.
 
 ## Feature order and filtering
 
 By default, Check-a-Kea steps through features in their natural layer order.
 
-**Attribute table sort:** if the QGIS attribute table is open, the **◀ Previous** / **Next ▶** buttons follow its current sort order. The "Feature X of Y" counter in the footer reflects the position in that sorted order. If no attribute table is open, features are visited in the order they were returned by the unvalidated filter.
+**Attribute table sort:** if the QGIS attribute table is open, the **◀ Previous** / **Next ▶** buttons follow its current sort order. The "Feature X of Y" counter in the footer reflects the position in that sorted order, and shows an icon for the validation field's type (e.g. so a shortcut value of "True" isn't mistaken for literal text in a string field). If no attribute table is open, features are visited in the order they were returned by the unvalidated filter.
 
 **Attribute table filter:** if the attribute table is filtered (e.g. "Show selected features"), navigation respects that filter and only steps through visible features that are also in the validation queue.
 
@@ -131,6 +147,8 @@ Check-a-Kea starts an edit session automatically if the selected layer is not al
 The plugin does not automatically commit/save the layer after every validation. This allows you to use normal QGIS edit workflows, including undo, save edits, or discard edits.
 
 Comments are saved to the edit buffer 500 ms after typing (debounced). Like other edits, they still need to be saved manually to be written to disk.
+
+The comment box header shows the comment field's type icon and its alias (or name, if no alias is set). If the field has a maximum length, a character counter (e.g. `42/255`) appears alongside it, turning red when the comment exceeds that length.
 
 **Remember to save your layer edits in QGIS!!**
 
