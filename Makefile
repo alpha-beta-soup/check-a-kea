@@ -1,4 +1,5 @@
-QGIS_PYTHON = $(HOME)/miniforge3/envs/qgis_latest/share/qgis/python
+QGIS_ENV = $(HOME)/.conda/envs/qgis-env
+QGIS_PYTHON = $(QGIS_ENV)/share/qgis/python
 PLUGINS_DIR = $(HOME)/.local/share/QGIS/QGIS3/profiles/default/python/plugins
 PLUGIN_NAME = check_a_kea
 VERSION := $(shell grep '^version=' metadata.txt | cut -d= -f2)
@@ -8,7 +9,7 @@ test:
 	pytest
 
 test-qgis:
-	PYTHONPATH=$(QGIS_PYTHON) pytest
+	QT_QPA_PLATFORM=offscreen PYTHONPATH=$(QGIS_PYTHON) $(QGIS_ENV)/bin/python -m pytest
 
 zip:
 	git archive HEAD \

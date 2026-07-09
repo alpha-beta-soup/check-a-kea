@@ -2,3 +2,4 @@ __pycache__
 .claude
 .qgis-settings
 *.zip
+docs/video
