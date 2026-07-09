@@ -1,6 +1,7 @@
 ![](icon.png)
 
 [![manaakiwhenua-standards](https://github.com/manaakiwhenua/check-a-kea/workflows/manaakiwhenua-standards/badge.svg)](https://github.com/manaakiwhenua/manaakiwhenua-standards)
+[![QGIS Plugin Repository](https://img.shields.io/badge/QGIS-Plugin%20Repository-589632)](https://plugins.qgis.org/plugins/check_a_kea_0_3_0/)
 
 # Check-a-Kea
 
@@ -21,6 +22,8 @@ It lets you:
 ![Validating a feature: map canvas, the Check-a-Kea dock (feature preview, comment box, keyboard shortcuts), and the QGIS attribute table kept in sync](docs/img/validation.png)
 
 ## Setup
+
+Install Check-a-Kea via QGIS's **Plugins → Manage and Install Plugins**, searching for "Check-a-Kea" (or install from the [QGIS Plugin Repository](https://plugins.qgis.org/plugins/check_a_kea_0_3_0/) page directly).
 
 Your layer needs a field for validation values. If you want to use comments, your layer should also have a text field for that.
 
