@@ -7,7 +7,7 @@ if isinstance(sys.modules.get("qgis.core"), MagicMock):
     pytest.skip("QGIS not available", allow_module_level=True)
 
 from qgis.core import QgsField, QgsProject, QgsVectorLayer  # noqa: E402
-from qgis.PyQt.QtCore import QVariant  # noqa: E402
+from qgis.PyQt.QtCore import QMetaType  # noqa: E402
 from qgis.PyQt.QtGui import QIcon  # noqa: E402
 from qgis.PyQt.QtWidgets import (  # noqa: E402
     QComboBox,
@@ -95,26 +95,26 @@ def test_add_field_rebuilds_shortcut_widgets_to_match_new_type(layer):
 
 def test_add_field_allowed_types_excludes_types_with_no_shortcut_editor():
     disallowed = {
-        QVariant.ByteArray,
-        QVariant.Map,
-        QVariant.List,
-        QVariant.StringList,
-        QVariant.Time,
+        QMetaType.QByteArray,
+        QMetaType.QVariantMap,
+        QMetaType.QVariantList,
+        QMetaType.QStringList,
+        QMetaType.QTime,
     }
     assert not disallowed & set(_ADD_FIELD_ALLOWED_TYPES)
 
 
 def test_add_field_allowed_types_is_exactly_the_scalar_types():
     expected = {
-        QVariant.String,
-        QVariant.Int,
-        QVariant.UInt,
-        QVariant.LongLong,
-        QVariant.ULongLong,
-        QVariant.Double,
-        QVariant.Bool,
-        QVariant.Date,
-        QVariant.DateTime,
+        QMetaType.QString,
+        QMetaType.Int,
+        QMetaType.UInt,
+        QMetaType.LongLong,
+        QMetaType.ULongLong,
+        QMetaType.Double,
+        QMetaType.Bool,
+        QMetaType.QDate,
+        QMetaType.QDateTime,
     }
     assert set(_ADD_FIELD_ALLOWED_TYPES) == expected
 
@@ -233,7 +233,7 @@ def test_datetime_shortcut_value_tagged_utc():
     actually is, so the digits entered are taken literally and tagged UTC
     rather than converted from local time."""
     dialog = ConfigDialog({})
-    field = QgsField("observed", QVariant.DateTime)
+    field = QgsField("observed", QMetaType.QDateTime)
 
     widget = dialog._make_inner_value_widget("2026-07-09T13:30:00", field)
     assert isinstance(widget, QDateTimeEdit)
@@ -242,7 +242,7 @@ def test_datetime_shortcut_value_tagged_utc():
 
 def test_datetime_shortcut_value_roundtrips_existing_utc_value():
     dialog = ConfigDialog({})
-    field = QgsField("observed", QVariant.DateTime)
+    field = QgsField("observed", QMetaType.QDateTime)
 
     widget = dialog._make_inner_value_widget("2026-01-01T00:00:00Z", field)
     assert dialog._read_value_widget(widget) == "2026-01-01T00:00:00Z"

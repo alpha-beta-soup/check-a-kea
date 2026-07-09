@@ -1,6 +1,6 @@
 [general]
 name=Check-a-Kea
-qgisMinimumVersion=3.28
+qgisMinimumVersion=3.40
 description=Shortcut-based polygon validation for QGIS.
 about=Check-a-Kea helps users jump between polygon features and quickly write configurable validation values to a single attribute field using keyboard shortcuts. It is designed for fast manual QA of land-use and polygon classification layers.
 version=0.5.0

@@ -25,7 +25,7 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 from qgis.PyQt.QtGui import QBrush, QColor, QStandardItem
-from qgis.PyQt.QtCore import Qt, QDate, QDateTime, QEvent, QObject, QVariant
+from qgis.PyQt.QtCore import Qt, QDate, QDateTime, QEvent, QMetaType, QObject
 
 from qgis.core import (
     QgsExpression,
@@ -170,15 +170,15 @@ _ADD_FIELD_SENTINEL = "__add_field__"
 # ByteArray (BLOB), Geometry, List/StringList, and Map, which have no scalar
 # editor and would produce values that can't be saved correctly.
 _ADD_FIELD_ALLOWED_TYPES = (
-    QVariant.String,
-    QVariant.Int,
-    QVariant.UInt,
-    QVariant.LongLong,
-    QVariant.ULongLong,
-    QVariant.Double,
-    QVariant.Bool,
-    QVariant.Date,
-    QVariant.DateTime,
+    QMetaType.QString,
+    QMetaType.Int,
+    QMetaType.UInt,
+    QMetaType.LongLong,
+    QMetaType.ULongLong,
+    QMetaType.Double,
+    QMetaType.Bool,
+    QMetaType.QDate,
+    QMetaType.QDateTime,
 )
 
 
@@ -188,11 +188,11 @@ def _coerce_shortcut(value, field):
         return value
     t = field.type()
     try:
-        if t in (QVariant.Int, QVariant.LongLong, QVariant.UInt, QVariant.ULongLong):
+        if t in (QMetaType.Int, QMetaType.LongLong, QMetaType.UInt, QMetaType.ULongLong):
             return int(value)
-        if t == QVariant.Double:
+        if t == QMetaType.Double:
             return float(value)
-        if t == QVariant.Bool:
+        if t == QMetaType.Bool:
             lower = value.strip().lower()
             if lower in ("true", "1", "yes"):
                 return True
@@ -375,7 +375,7 @@ class ConfigDialog(QDialog):
             current_comment,
             "_comment_combo_last",
             allow_none=True,
-            type_filter=(QVariant.String,),
+            type_filter=(QMetaType.QString,),
         )
 
         if self._validation_warning:
@@ -666,9 +666,9 @@ class ConfigDialog(QDialog):
 
     def _make_inner_value_widget(self, value, field):
         """Create the inner type-appropriate editor widget (without NULL wrapper)."""
-        t = field.type() if field else QVariant.String
+        t = field.type() if field else QMetaType.QString
 
-        if t in (QVariant.Int, QVariant.LongLong, QVariant.UInt, QVariant.ULongLong):
+        if t in (QMetaType.Int, QMetaType.LongLong, QMetaType.UInt, QMetaType.ULongLong):
             widget = QSpinBox()
             widget.setRange(-2147483648, 2147483647)
             widget.setFrame(False)
@@ -678,7 +678,7 @@ class ConfigDialog(QDialog):
                 pass
             return widget
 
-        if t == QVariant.Double:
+        if t == QMetaType.Double:
             widget = QDoubleSpinBox()
             widget.setRange(-1e15, 1e15)
             widget.setDecimals(6)
@@ -689,7 +689,7 @@ class ConfigDialog(QDialog):
                 pass
             return widget
 
-        if t == QVariant.Bool:
+        if t == QMetaType.Bool:
             widget = QComboBox()
             widget.addItem("true", True)
             widget.addItem("false", False)
@@ -699,7 +699,7 @@ class ConfigDialog(QDialog):
             widget.setCurrentIndex(1 if is_false else 0)
             return widget
 
-        if t == QVariant.Date:
+        if t == QMetaType.QDate:
             widget = QDateEdit()
             widget.setCalendarPopup(True)
             widget.setFrame(False)
@@ -709,7 +709,7 @@ class ConfigDialog(QDialog):
                     widget.setDate(date)
             return widget
 
-        if t == QVariant.DateTime:
+        if t == QMetaType.QDateTime:
             # Feature timestamps are stored and edited as UTC — the local machine's
             # timezone has no relation to where the geographic feature actually is.
             widget = QDateTimeEdit()
@@ -798,7 +798,7 @@ class ConfigDialog(QDialog):
             "_comment_combo_last",
             "_comment_warning",
             allow_none=True,
-            type_filter=(QVariant.String,),
+            type_filter=(QMetaType.QString,),
         )
         self._comment_combo.setToolTip(
             tr(
