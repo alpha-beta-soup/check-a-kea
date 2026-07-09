@@ -9,7 +9,7 @@ test:
 	pytest
 
 test-qgis:
-	PYTHONPATH=$(QGIS_PYTHON) $(QGIS_ENV)/bin/python -m pytest
+	QT_QPA_PLATFORM=offscreen PYTHONPATH=$(QGIS_PYTHON) $(QGIS_ENV)/bin/python -m pytest
 
 zip:
 	git archive HEAD \

@@ -80,6 +80,7 @@ def plugin_with_layer(qgis_iface):
     plugin = _make_plugin(qgis_iface)
     plugin.config.update(
         {
+            "layer_id": layer.id(),
             "unvalidated_filter": "validation IS NULL OR validation = ''",
             "shortcuts": {"1": "true", "2": "false", "3": "maybe"},
             "auto_advance": True,
@@ -124,7 +125,7 @@ def test_start_validation_no_layer_shows_error(qgis_iface):
         QgsProject.instance().removeMapLayer(lid)
     plugin = _make_plugin(qgis_iface)
     plugin.start_validation()
-    assert "No valid layer" in plugin.status_label.text()
+    assert "No layer configured" in plugin.status_label.text()
     plugin.unload()
 
 
@@ -132,8 +133,9 @@ def test_start_validation_missing_field_shows_error(qgis_iface):
     layer = QgsVectorLayer("Point?crs=EPSG:4326&field=other:string", "t", "memory")
     QgsProject.instance().addMapLayer(layer)
     plugin = _make_plugin(qgis_iface)
+    plugin.config["layer_id"] = layer.id()
     plugin.start_validation()
-    assert "does not exist" in plugin.status_label.text()
+    assert "not found in layer" in plugin.status_label.text()
     plugin.unload()
     QgsProject.instance().removeMapLayer(layer.id())
 
@@ -178,12 +180,16 @@ def test_previous_at_start_is_a_no_op(started_plugin):
     assert "Feature 1 of 2" in plugin.footer_label.text()
 
 
-def test_next_past_end_finishes_queue(started_plugin):
+def test_next_past_end_stays_on_last_feature(started_plugin):
+    """The queue no longer clears at the end — it stays on the last feature
+    with Next disabled, so edits can still be reviewed/saved (see commit
+    c9c1784, "End-of-queue UX: stay on last feature, disable nav buttons")."""
     plugin, _ = started_plugin
     plugin.next_feature()
-    plugin.next_feature()  # steps off the end
-    assert plugin.session is None
-    assert "Finished" in plugin.status_label.text()
+    plugin.next_feature()  # attempts to step off the end
+    assert plugin.session is not None
+    assert "Feature 2 of 2" in plugin.footer_label.text()
+    assert not plugin.next_button.isEnabled()
 
 
 # ------------------------------------------------------------------ apply_validation

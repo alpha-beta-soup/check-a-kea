@@ -48,3 +48,27 @@ else:
     if QApplication.instance() is None:
         _qgs_app = QgsApplication([], False)
         _qgs_app.initQgis()
+
+    import pytest
+    from unittest.mock import MagicMock
+
+    @pytest.fixture
+    def qgis_iface(qgis_iface):
+        """Fill gaps in pytest-qgis's fake QgisInterface.
+
+        pytest-qgis 2.1.0's QgisInterface doesn't implement every real
+        QgisInterface method — notably removePluginMenu, removeDockWidget,
+        actionPan, vectorLayerTools, and actionIdentify, all of which this
+        plugin calls. Requesting the plugin's own `qgis_iface` fixture by
+        the same name here overrides it for all tests in this directory.
+        """
+        for method in (
+            "removePluginMenu",
+            "removeDockWidget",
+            "actionPan",
+            "vectorLayerTools",
+            "actionIdentify",
+        ):
+            if not hasattr(qgis_iface, method):
+                setattr(qgis_iface, method, MagicMock())
+        return qgis_iface
