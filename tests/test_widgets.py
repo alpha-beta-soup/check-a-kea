@@ -90,6 +90,58 @@ def test_add_field_rebuilds_shortcut_widgets_to_match_new_type(layer):
     assert isinstance(after.inner_widget(), QSpinBox)
 
 
+# ------------------------------------------------------------------ Add field default type
+
+
+def _accept_add_field_dialog_with_default_type(name):
+    """Like _accept_add_field_dialog, but leaves the Type dropdown untouched."""
+    orig_exec = QDialog.exec_
+
+    def fake_exec(self):
+        if self.windowTitle() == "Add field":
+            for child in self.findChildren(QLineEdit):
+                child.setText(name)
+                break
+            return QDialog.Accepted
+        return orig_exec(self)
+
+    return fake_exec, orig_exec
+
+
+def test_add_field_defaults_to_boolean_for_validation_field(layer):
+    """The validation field's "Add field..." dialog preselects Boolean when the
+    data source supports it, as the most likely type for a validation flag."""
+    dialog = ConfigDialog({KEY_LAYER_ID: layer.id()})
+
+    fake_exec, orig_exec = _accept_add_field_dialog_with_default_type("is_valid")
+    QDialog.exec_ = fake_exec
+    try:
+        combo = dialog._validation_combo
+        combo.activated.emit(combo.count() - 1)
+    finally:
+        QDialog.exec_ = orig_exec
+
+    assert combo.currentData() == "is_valid"
+    assert layer.fields().field("is_valid").type() == QMetaType.Bool
+
+
+def test_add_field_default_falls_back_when_boolean_not_offered(layer):
+    """With Boolean filtered out (as for the comment field), the dialog keeps
+    the first offered type rather than failing or selecting nothing."""
+    dialog = ConfigDialog({KEY_LAYER_ID: layer.id()})
+
+    fake_exec, orig_exec = _accept_add_field_dialog_with_default_type("notes")
+    QDialog.exec_ = fake_exec
+    try:
+        combo = dialog._comment_combo
+        combo.activated.emit(combo.count() - 1)
+    finally:
+        QDialog.exec_ = orig_exec
+
+    assert combo.currentData() == "notes"
+    assert layer.fields().field("notes").type() == QMetaType.QString
+
+
 # ------------------------------------------------------------------ Add field type list
 
 

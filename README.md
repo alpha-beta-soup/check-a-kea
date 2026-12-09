@@ -44,7 +44,7 @@ Settings are split into two tabs:
 | Display fields | Attributes shown in the feature preview panel. Use *Select all* to show everything; leave blank to hide the preview entirely. |
 | Shortcuts | Keyboard shortcuts and the values they write to the validation field. |
 
-Field dropdowns show an icon for each field's type. Choosing *Add field…* opens a dialog for the field's name, alias, type, length/precision, and comment depending on what the layer's data source actually supports.
+Field dropdowns show an icon for each field's type. Choosing *Add field…* opens a dialog for the field's name, alias, type, length/precision, and comment depending on what the layer's data source actually supports. For the validation field, the type defaults to Boolean where the data source offers it.
 
 The comment field dropdown only allows text fields.
 
