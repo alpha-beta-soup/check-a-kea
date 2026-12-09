@@ -168,6 +168,30 @@ def test_footer_shows_current_feature_number(started_plugin):
     assert "Feature 1 of 2" in plugin.footer_label.text()
 
 
+def test_current_feature_is_marked_by_selection_only(started_plugin):
+    """The current feature is shown by selecting it, so its appearance follows
+    the project's selection colour. No separate highlight is drawn over it:
+    that overlay had fixed colours and stayed visible even with a fully
+    transparent selection colour."""
+    from qgis.gui import QgsHighlight
+
+    plugin, layer = started_plugin
+
+    def highlights():
+        return [
+            item
+            for item in plugin.canvas.scene().items()
+            if isinstance(item, QgsHighlight)
+        ]
+
+    assert layer.selectedFeatureIds() == [plugin.session.current_fid]
+    assert highlights() == []
+
+    plugin.next_feature()
+    assert layer.selectedFeatureIds() == [plugin.session.current_fid]
+    assert highlights() == []
+
+
 def test_next_feature_advances_footer(started_plugin):
     plugin, _ = started_plugin
     plugin.next_feature()

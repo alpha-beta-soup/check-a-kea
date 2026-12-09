@@ -24,7 +24,7 @@ from qgis.PyQt.QtCore import Qt, QSettings, QTimer, QEvent, QPoint, QCoreApplica
 import sip  # type: ignore  # QGIS runtime dependency, not resolvable by static analysers
 
 from qgis.core import QgsApplication, QgsFields, QgsProject, NULL as QGIS_NULL
-from qgis.gui import QgsHighlight, QgsAttributeTableFilterModel, QgsAttributeTableModel
+from qgis.gui import QgsAttributeTableFilterModel, QgsAttributeTableModel
 
 from .core.shortcuts import normalise_key as _normalise_key
 from .core.constants import (
@@ -87,7 +87,6 @@ class CheckAKea(DockMixin):
 
         self.histogram_widget = None
 
-        self.highlight = None
         self.shortcuts = []
         self._focus_guard = None
         self.prev_button = None
@@ -435,7 +434,6 @@ class CheckAKea(DockMixin):
         self._last_feature_values = {}
         self._flash_generation += 1
         self._update_edit_buttons()
-        self.clear_highlight()
         self.clear_comment_box()
         self.set_validation_controls_visible(False)
 
@@ -471,7 +469,6 @@ class CheckAKea(DockMixin):
         if not feature_ids:
             if self.status_label:
                 self.status_label.setText(tr("No features found for validation."))
-            self.clear_highlight()
             self.clear_comment_box()
             self.set_validation_controls_visible(False)
             return
@@ -513,7 +510,6 @@ class CheckAKea(DockMixin):
         self._programmatic_selection = False
         QTimer.singleShot(0, self._scroll_attribute_table_to_selection)
         self.zoom_to_feature(feature)
-        self.highlight_feature(feature)
         self.load_comment_for_feature(feature)
         if self.config.get(KEY_AUTO_IDENTIFY, DEFAULT_AUTO_IDENTIFY):
             self._auto_identify_feature(feature)
@@ -759,7 +755,7 @@ class CheckAKea(DockMixin):
         )
         self.iface.actionPan().trigger()
 
-    # ------------------------------------------------------------------ zoom / highlight
+    # ------------------------------------------------------------------ zoom
 
     def zoom_to_feature(self, feature):
         geom = feature.geometry()
@@ -770,19 +766,6 @@ class CheckAKea(DockMixin):
         extent.scale(1 + buffer_percent / 100)
         self.canvas.setExtent(extent)
         self.canvas.refresh()
-
-    def highlight_feature(self, feature):
-        self.clear_highlight()
-        self.highlight = QgsHighlight(
-            self.canvas, feature.geometry(), self.session.layer
-        )
-        self.highlight.setWidth(3)
-        self.highlight.show()
-
-    def clear_highlight(self):
-        if self.highlight:
-            self.highlight.hide()
-            self.highlight = None
 
     # ------------------------------------------------------------------ comment
 
