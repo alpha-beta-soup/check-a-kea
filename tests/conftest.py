@@ -15,7 +15,7 @@ try:
     # test's collection.
     import qgis  # noqa: F401
     from qgis.core import QgsApplication
-    from qgis.gui import QgsHighlight  # noqa: F401
+    from qgis.gui import QgsAttributeTableModel  # noqa: F401
     from qgis.PyQt.QtCore import Qt  # noqa: F401
     from qgis.PyQt.QtGui import QIcon  # noqa: F401
     from qgis.PyQt.QtWidgets import QApplication

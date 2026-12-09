@@ -76,6 +76,8 @@ The comment field dropdown only allows text fields.
 
 NB users must manually save all layer edits when finished for them to be written to disk. This plugin edits the validation data using the built-in edit functionality.
 
+NB the current feature is marked on the map by selecting it, so it is drawn in the project's selection colour. To change this, go to **Project** > **Properties** > **General** > **Selection color**. A fully transparent selection colour removes the fill entirely, leaving only the layer's own outline, so you can see what lies beneath the feature.
+
 NB the auto-identify option is useful for seeing the full set of layer attributes, and also those of coincident layers. To change the identify highlight colour, go to **Settings** > **Options** > **Map Tools** > **Identify**.
 
 The **Summary** tab shows a bar chart of how many features currently hold each validation value across the whole layer, including unvalidated features. It updates after each shortcut press and when the queue is started.
