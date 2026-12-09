@@ -524,6 +524,12 @@ class ConfigDialog(QDialog):
         for i, nt in enumerate(native_types):
             icon = QgsFields.iconForFieldType(nt.mType, nt.mSubType, nt.mTypeName)
             type_combo.addItem(icon, nt.mTypeDesc, i)
+        # Default to Boolean where offered: the likeliest type for a validation
+        # flag. Otherwise keep the provider's first type.
+        default_index = next(
+            (i for i, nt in enumerate(native_types) if nt.mType == QMetaType.Bool), 0
+        )
+        type_combo.setCurrentIndex(default_index)
         layout.addRow(tr("Type:"), type_combo)
 
         length_spin = QSpinBox()
