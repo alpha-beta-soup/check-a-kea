@@ -4,13 +4,13 @@ from qgis.PyQt.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDateEdit,
+    QDateTimeEdit,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -25,9 +25,18 @@ from qgis.PyQt.QtWidgets import (
     QWidget,
 )
 from qgis.PyQt.QtGui import QBrush, QColor, QStandardItem
-from qgis.PyQt.QtCore import Qt, QDate, QEvent, QObject, QVariant
+from qgis.PyQt.QtCore import Qt, QDate, QDateTime, QEvent, QMetaType, QObject
 
-from qgis.core import QgsExpression, QgsField, QgsIconUtils, QgsLayerTree, QgsProject, QgsVectorDataProvider, QgsVectorLayer
+from qgis.core import (
+    QgsExpression,
+    QgsField,
+    QgsFields,
+    QgsIconUtils,
+    QgsLayerTree,
+    QgsProject,
+    QgsVectorDataProvider,
+    QgsVectorLayer,
+)
 from qgis.gui import QgsExpressionBuilderDialog
 
 from .shortcuts import shortcut_conflicts
@@ -113,11 +122,17 @@ class CheckableComboBox(QComboBox):
                     return True
         return super().eventFilter(obj, event)
 
-    def add_check_item(self, text, checked=False):
+    def add_check_item(self, text, checked=False, icon=None):
         item = QStandardItem(text)
+        if icon is not None:
+            item.setIcon(icon)
         item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
         item.setCheckState(Qt.Checked if checked else Qt.Unchecked)
         self.model().appendRow(item)
+        # This is a multi-check filter list, not a single-select combo — an
+        # item's icon would otherwise leak into the closed/collapsed view as
+        # if it were "selected".
+        self.setCurrentIndex(-1)
 
     def checked_items(self):
         model = self.model()
@@ -150,6 +165,22 @@ class CheckableComboBox(QComboBox):
 
 _ADD_FIELD_SENTINEL = "__add_field__"
 
+# Native field types offered in the "Add field" dialog: only types that have a
+# corresponding shortcut-value editor in _make_inner_value_widget. Excludes
+# ByteArray (BLOB), Geometry, List/StringList, and Map, which have no scalar
+# editor and would produce values that can't be saved correctly.
+_ADD_FIELD_ALLOWED_TYPES = (
+    QMetaType.QString,
+    QMetaType.Int,
+    QMetaType.UInt,
+    QMetaType.LongLong,
+    QMetaType.ULongLong,
+    QMetaType.Double,
+    QMetaType.Bool,
+    QMetaType.QDate,
+    QMetaType.QDateTime,
+)
+
 
 def _coerce_shortcut(value, field):
     """Convert a shortcut string to the validation field's native type."""
@@ -157,11 +188,11 @@ def _coerce_shortcut(value, field):
         return value
     t = field.type()
     try:
-        if t in (QVariant.Int, QVariant.LongLong, QVariant.UInt, QVariant.ULongLong):
+        if t in (QMetaType.Int, QMetaType.LongLong, QMetaType.UInt, QMetaType.ULongLong):
             return int(value)
-        if t == QVariant.Double:
+        if t == QMetaType.Double:
             return float(value)
-        if t == QVariant.Bool:
+        if t == QMetaType.Bool:
             lower = value.strip().lower()
             if lower in ("true", "1", "yes"):
                 return True
@@ -173,12 +204,15 @@ def _coerce_shortcut(value, field):
 
 
 class _NullableWidget(QWidget):
-    """Value widget wrapper that adds a NULL (∅) toggle checkbox."""
+    """Value widget wrapper that adds a NULL toggle checkbox."""
 
     def __init__(self, inner_widget, is_null=False, parent=None):
         super().__init__(parent)
         self._inner = inner_widget
-        self._null_cb = QCheckBox("∅")
+        self._null_cb = QCheckBox(tr("NULL"))
+        # Italic distinguishes this from the literal 4-character string "NULL",
+        # matching how QGIS's own nullable widgets (QgsSpinBox etc.) show it.
+        self._null_cb.setStyleSheet("font-style: italic;")
         self._null_cb.setToolTip(tr("Write NULL — clears the field value"))
         self._null_cb.setChecked(is_null)
         self._null_cb.toggled.connect(
@@ -237,7 +271,9 @@ class ConfigDialog(QDialog):
         combo.lineEdit().setReadOnly(True)
         self._populate_layer_combo(combo)
         combo.currentIndexChanged.connect(self._on_layer_changed)
-        combo.currentIndexChanged.connect(lambda: self._update_layer_combo_display(combo))
+        combo.currentIndexChanged.connect(
+            lambda: self._update_layer_combo_display(combo)
+        )
         self._update_layer_combo_display(combo)
         return combo
 
@@ -256,7 +292,8 @@ class ConfigDialog(QDialog):
 
         def add_layers(node, prefix=""):
             valid = [
-                c for c in node.children()
+                c
+                for c in node.children()
                 if QgsLayerTree.isGroup(c)
                 or (QgsLayerTree.isLayer(c) and c.layer() is not None)
             ]
@@ -334,7 +371,11 @@ class ConfigDialog(QDialog):
             self._validation_combo, current_validation, "_validation_combo_last"
         )
         c_found = self._populate_field_combo(
-            self._comment_combo, current_comment, "_comment_combo_last", allow_none=True
+            self._comment_combo,
+            current_comment,
+            "_comment_combo_last",
+            allow_none=True,
+            type_filter=(QMetaType.QString,),
         )
 
         if self._validation_warning:
@@ -364,15 +405,21 @@ class ConfigDialog(QDialog):
 
     # ------------------------------------------------------------------ fields
 
-    def _make_field_row(self, current_value, last_attr, warning_attr, allow_none=False):
+    def _make_field_row(
+        self, current_value, last_attr, warning_attr, allow_none=False, type_filter=None
+    ):
         """Returns (row_widget, combo). The row widget contains the combo and a ⚠ indicator."""
         combo = QComboBox()
         found = self._populate_field_combo(
-            combo, current_value, last_attr, allow_none=allow_none
+            combo,
+            current_value,
+            last_attr,
+            allow_none=allow_none,
+            type_filter=type_filter,
         )
         combo.activated.connect(
-            lambda idx, c=combo, a=last_attr, w=warning_attr: self._on_field_combo_activated(
-                c, idx, a, w
+            lambda idx, c=combo, a=last_attr, w=warning_attr, t=type_filter: self._on_field_combo_activated(
+                c, idx, a, w, type_filter=t
             )
         )
         combo.currentIndexChanged.connect(self._update_save_button)
@@ -394,7 +441,9 @@ class ConfigDialog(QDialog):
 
         return row, combo
 
-    def _populate_field_combo(self, combo, select_value, last_attr, allow_none=False):
+    def _populate_field_combo(
+        self, combo, select_value, last_attr, allow_none=False, type_filter=None
+    ):
         """Repopulate combo from the current layer. Returns True if select_value was found."""
         combo.blockSignals(True)
         combo.clear()
@@ -405,7 +454,12 @@ class ConfigDialog(QDialog):
         layer = self._current_layer()
 
         for field in layer.fields() if layer else []:
-            combo.addItem(f"{field.name()}  ({field.typeName()})", field.name())
+            if type_filter is not None and field.type() not in type_filter:
+                continue
+            icon = QgsFields.iconForFieldType(
+                field.type(), field.subType(), field.typeName()
+            )
+            combo.addItem(icon, f"{field.name()}  ({field.typeName()})", field.name())
 
         if layer:
             combo.insertSeparator(combo.count())
@@ -426,37 +480,136 @@ class ConfigDialog(QDialog):
         combo.blockSignals(False)
         return found
 
-    def _on_field_combo_activated(self, combo, index, last_attr, warning_attr):
+    def _on_field_combo_activated(
+        self, combo, index, last_attr, warning_attr, type_filter=None
+    ):
         if combo.itemData(index) == _ADD_FIELD_SENTINEL:
-            self._do_add_field(combo, last_attr, warning_attr)
+            self._do_add_field(combo, last_attr, warning_attr, type_filter=type_filter)
         else:
             setattr(self, last_attr, index)
             getattr(self, warning_attr).setVisible(False)
             if combo is self._validation_combo:
                 self._rebuild_shortcut_value_widgets()
 
-    def _do_add_field(self, combo, last_attr, warning_attr):
+    def _prompt_add_field(self, layer, type_filter=None):
+        """QGIS-style "new field" dialog, driven by the provider's own supported types.
+
+        Returns (QgsField, alias) or None if the user cancelled.
+        """
+        allowed_types = (
+            type_filter if type_filter is not None else _ADD_FIELD_ALLOWED_TYPES
+        )
+        native_types = [
+            nt for nt in layer.dataProvider().nativeTypes() if nt.mType in allowed_types
+        ]
+        if not native_types:
+            QMessageBox.warning(
+                self,
+                tr("Error"),
+                tr("This layer's data source does not support adding fields."),
+            )
+            return None
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("Add field"))
+        layout = QFormLayout(dialog)
+
+        name_edit = QLineEdit()
+        layout.addRow(tr("Name:"), name_edit)
+
+        alias_edit = QLineEdit()
+        layout.addRow(tr("Alias:"), alias_edit)
+
+        type_combo = QComboBox()
+        for i, nt in enumerate(native_types):
+            icon = QgsFields.iconForFieldType(nt.mType, nt.mSubType, nt.mTypeName)
+            type_combo.addItem(icon, nt.mTypeDesc, i)
+        layout.addRow(tr("Type:"), type_combo)
+
+        length_spin = QSpinBox()
+        layout.addRow(tr("Length:"), length_spin)
+        length_label = layout.labelForField(length_spin)
+
+        precision_spin = QSpinBox()
+        layout.addRow(tr("Precision:"), precision_spin)
+        precision_label = layout.labelForField(precision_spin)
+
+        comment_edit = QLineEdit()
+        layout.addRow(tr("Comment:"), comment_edit)
+
+        def update_bounds():
+            nt = native_types[type_combo.currentData()]
+
+            length_visible = nt.mMaxLen > 0
+            length_spin.setVisible(length_visible)
+            length_label.setVisible(length_visible)
+            length_spin.setRange(0, max(nt.mMaxLen, 0))
+            length_spin.setValue(min(nt.mMaxLen, 255) if length_visible else 0)
+
+            precision_visible = nt.mMaxPrec > 0
+            precision_spin.setVisible(precision_visible)
+            precision_label.setVisible(precision_visible)
+            precision_spin.setRange(0, max(nt.mMaxPrec, 0))
+            precision_spin.setValue(0)
+
+        type_combo.currentIndexChanged.connect(update_bounds)
+        update_bounds()
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        layout.addRow(buttons)
+
+        if dialog.exec_() != QDialog.Accepted:
+            return None
+
+        name = name_edit.text().strip()
+        if not name:
+            return None
+
+        nt = native_types[type_combo.currentData()]
+        field = QgsField(
+            name,
+            nt.mType,
+            nt.mTypeName,
+            length_spin.value(),
+            precision_spin.value(),
+            comment_edit.text().strip(),
+            nt.mSubType,
+        )
+        return field, alias_edit.text().strip()
+
+    def _do_add_field(self, combo, last_attr, warning_attr, type_filter=None):
         layer = self._current_layer()
         if not layer:
             return
-        name, ok = QInputDialog.getText(self, tr("Add field"), tr("Field name:"))
-        name = name.strip()
-        if not ok or not name:
+        result = self._prompt_add_field(layer, type_filter=type_filter)
+        if result is None:
             combo.blockSignals(True)
             combo.setCurrentIndex(getattr(self, last_attr))
             combo.blockSignals(False)
             return
 
-        success = layer.dataProvider().addAttributes([QgsField(name, QVariant.String)])
+        field, alias = result
+        success = layer.dataProvider().addAttributes([field])
         layer.updateFields()
 
         if success:
-            self._populate_field_combo(combo, name, last_attr)
+            if alias:
+                idx = layer.fields().indexOf(field.name())
+                if idx >= 0:
+                    layer.setFieldAlias(idx, alias)
+            self._populate_field_combo(combo, field.name(), last_attr)
             getattr(self, warning_attr).setVisible(False)
+            self._populate_display_fields_combo(
+                self._display_fields_combo.checked_items()
+            )
+            if combo is self._validation_combo:
+                self._rebuild_shortcut_value_widgets()
             self._update_save_button()
         else:
             QMessageBox.warning(
-                self, tr("Error"), tr("Could not add field '{}'.").format(name)
+                self, tr("Error"), tr("Could not add field '{}'.").format(field.name())
             )
             combo.blockSignals(True)
             combo.setCurrentIndex(getattr(self, last_attr))
@@ -482,8 +635,11 @@ class ConfigDialog(QDialog):
         if layer:
             selected = set(selected_fields)
             for field in layer.fields():
+                icon = QgsFields.iconForFieldType(
+                    field.type(), field.subType(), field.typeName()
+                )
                 self._display_fields_combo.add_check_item(
-                    field.name(), checked=field.name() in selected
+                    field.name(), checked=field.name() in selected, icon=icon
                 )
             self._display_fields_combo.update_display()
         self._display_fields_combo.model().itemChanged.connect(
@@ -510,9 +666,9 @@ class ConfigDialog(QDialog):
 
     def _make_inner_value_widget(self, value, field):
         """Create the inner type-appropriate editor widget (without NULL wrapper)."""
-        t = field.type() if field else QVariant.String
+        t = field.type() if field else QMetaType.QString
 
-        if t in (QVariant.Int, QVariant.LongLong, QVariant.UInt, QVariant.ULongLong):
+        if t in (QMetaType.Int, QMetaType.LongLong, QMetaType.UInt, QMetaType.ULongLong):
             widget = QSpinBox()
             widget.setRange(-2147483648, 2147483647)
             widget.setFrame(False)
@@ -522,7 +678,7 @@ class ConfigDialog(QDialog):
                 pass
             return widget
 
-        if t == QVariant.Double:
+        if t == QMetaType.Double:
             widget = QDoubleSpinBox()
             widget.setRange(-1e15, 1e15)
             widget.setDecimals(6)
@@ -533,7 +689,7 @@ class ConfigDialog(QDialog):
                 pass
             return widget
 
-        if t == QVariant.Bool:
+        if t == QMetaType.Bool:
             widget = QComboBox()
             widget.addItem("true", True)
             widget.addItem("false", False)
@@ -543,7 +699,7 @@ class ConfigDialog(QDialog):
             widget.setCurrentIndex(1 if is_false else 0)
             return widget
 
-        if t in (QVariant.Date, QVariant.DateTime):
+        if t == QMetaType.QDate:
             widget = QDateEdit()
             widget.setCalendarPopup(True)
             widget.setFrame(False)
@@ -551,6 +707,20 @@ class ConfigDialog(QDialog):
                 date = QDate.fromString(value, Qt.ISODate)
                 if date.isValid():
                     widget.setDate(date)
+            return widget
+
+        if t == QMetaType.QDateTime:
+            # Feature timestamps are stored and edited as UTC — the local machine's
+            # timezone has no relation to where the geographic feature actually is.
+            widget = QDateTimeEdit()
+            widget.setCalendarPopup(True)
+            widget.setFrame(False)
+            widget.setTimeSpec(Qt.UTC)
+            if isinstance(value, str) and value:
+                dt = QDateTime.fromString(value, Qt.ISODate)
+                if dt.isValid():
+                    dt.setTimeSpec(Qt.UTC)
+                    widget.setDateTime(dt)
             return widget
 
         # String and all other types
@@ -577,6 +747,10 @@ class ConfigDialog(QDialog):
             return widget.value()
         if isinstance(widget, QDateEdit):
             return widget.date().toString(Qt.ISODate)
+        if isinstance(widget, QDateTimeEdit):
+            dt = widget.dateTime()
+            dt.setTimeSpec(Qt.UTC)
+            return dt.toString(Qt.ISODate)
         if isinstance(widget, QComboBox):
             return widget.currentData()
         if isinstance(widget, QLineEdit):
@@ -624,6 +798,7 @@ class ConfigDialog(QDialog):
             "_comment_combo_last",
             "_comment_warning",
             allow_none=True,
+            type_filter=(QMetaType.QString,),
         )
         self._comment_combo.setToolTip(
             tr(
@@ -864,7 +1039,9 @@ class ConfigDialog(QDialog):
             self.config.get(KEY_FLASH_CHANGES, DEFAULT_FLASH_CHANGES)
         )
         self._flash_changes.setToolTip(
-            tr("Highlight attribute rows whose value differs from the previous feature.")
+            tr(
+                "Highlight attribute rows whose value differs from the previous feature."
+            )
         )
 
         self._flash_changes_delay = QSpinBox()

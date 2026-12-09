@@ -75,13 +75,20 @@ class DockMixin:
         layout.addLayout(self._build_edit_section())
 
     def _build_attribute_table(self):
+        # Names are a real data column (not the vertical header) so the user can
+        # drag-resize it — Qt's vertical/row header has no user-adjustable width.
+        # The horizontal header stays visible (with blank labels) purely to expose
+        # that resize grip; it isn't meant to show "Field"/"Value" text.
         self.attribute_table = QTableWidget(0, 2)
-        self.attribute_table.horizontalHeader().setVisible(False)
+        self.attribute_table.setHorizontalHeaderLabels(["", ""])
+        self.attribute_table.horizontalHeader().setVisible(True)
         self.attribute_table.verticalHeader().setVisible(False)
         self.attribute_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.attribute_table.setSelectionMode(QAbstractItemView.NoSelection)
+        self.attribute_table.setAlternatingRowColors(True)
+        self.attribute_table.setWordWrap(False)
         self.attribute_table.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeToContents
+            0, QHeaderView.Interactive
         )
         self.attribute_table.horizontalHeader().setSectionResizeMode(
             1, QHeaderView.Stretch
@@ -101,11 +108,23 @@ class DockMixin:
             lambda: self.save_comment_for_current_feature()
         )
         self.comment_box.textChanged.connect(self._comment_save_timer.start)
+        self.comment_box.textChanged.connect(self._update_comment_length_hint)
+
+        self.comment_header_label = QLabel(tr("Comment"))
+        self.comment_header_label.setTextFormat(Qt.RichText)
+        self.comment_length_label = QLabel("")
+        self.comment_length_label.setStyleSheet("color: gray; font-size: 10px;")
+
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.addWidget(self.comment_header_label)
+        header_row.addStretch()
+        header_row.addWidget(self.comment_length_label)
 
         widget = QWidget()
         layout = QVBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(QLabel(tr("Comment")))
+        layout.addLayout(header_row)
         layout.addWidget(self.comment_box)
         return widget
 
@@ -128,7 +147,9 @@ class DockMixin:
         self.save_edits_button.setIcon(
             QgsApplication.getThemeIcon("mActionSaveEdits.svg")
         )
-        self.save_edits_button.setToolTip(tr("Commit all edits to the layer data source."))
+        self.save_edits_button.setToolTip(
+            tr("Commit all edits to the layer data source.")
+        )
         self.save_edits_button.setEnabled(False)
         self.save_edits_button.clicked.connect(self.save_layer_edits)
 

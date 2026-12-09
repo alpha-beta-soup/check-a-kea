@@ -17,7 +17,7 @@ def kbd_table(rows, active_value=None, null_active=False):
             and str(value) == active_value
         )
         dot_color = "black" if is_active else "transparent"
-        display_value = "&#8709;&thinsp;NULL" if value is None else escape(str(value))
+        display_value = "<i>NULL</i>" if value is None else escape(str(value))
         parts.append(
             f"<tr>"
             f'<td style="text-align: center; vertical-align: middle; font-size: 7px;'

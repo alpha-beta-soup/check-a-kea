@@ -10,12 +10,20 @@ from qgis.PyQt.QtWidgets import (
     QAbstractItemView,
     QTableWidgetItem,
 )
-from qgis.PyQt.QtGui import QBrush, QColor, QFont, QFontDatabase, QIcon, QKeySequence, QMouseEvent
+from qgis.PyQt.QtGui import (
+    QBrush,
+    QColor,
+    QFont,
+    QIcon,
+    QKeySequence,
+    QMouseEvent,
+    QPalette,
+)
 from qgis.PyQt.QtCore import Qt, QSettings, QTimer, QEvent, QPoint, QCoreApplication
 
 import sip  # type: ignore  # QGIS runtime dependency, not resolvable by static analysers
 
-from qgis.core import QgsProject, NULL as QGIS_NULL
+from qgis.core import QgsApplication, QgsFields, QgsProject, NULL as QGIS_NULL
 from qgis.gui import QgsHighlight, QgsAttributeTableFilterModel, QgsAttributeTableModel
 
 from .core.shortcuts import normalise_key as _normalise_key
@@ -51,7 +59,7 @@ from .core.dock import DockMixin
 from .core.layer_utils import get_feature_ids
 from .core.rendering import kbd_table
 from .core.session import ValidationSession
-from .core.utils import tr
+from .core.utils import tr, icon_to_html
 from .core.widgets import ConfigDialog
 
 
@@ -67,6 +75,8 @@ class CheckAKea(DockMixin):
         self.status_label = None
         self.footer_label = None
         self.comment_section_widget = None
+        self.comment_header_label = None
+        self.comment_length_label = None
 
         self.validation_controls_widget = None
         self.comment_box = None
@@ -259,11 +269,15 @@ class CheckAKea(DockMixin):
         self.save_config()
         self.register_shortcuts()
 
-        if old_auto_identify and not self.config.get(KEY_AUTO_IDENTIFY, DEFAULT_AUTO_IDENTIFY):
+        if old_auto_identify and not self.config.get(
+            KEY_AUTO_IDENTIFY, DEFAULT_AUTO_IDENTIFY
+        ):
             self.iface.actionPan().trigger()
 
         queue_keys = (KEY_LAYER_ID, KEY_VALIDATION_FIELD, KEY_UNVALIDATED_FILTER)
-        if not self.session or any(self.config.get(k) != old_config.get(k) for k in queue_keys):
+        if not self.session or any(
+            self.config.get(k) != old_config.get(k) for k in queue_keys
+        ):
             self.start_validation()
         else:
             self._update_comment_visibility()
@@ -297,23 +311,37 @@ class CheckAKea(DockMixin):
         self.attribute_table.setVisible(bool(fields_to_show))
         if not fields_to_show:
             return
-        mono = QFontDatabase.systemFont(QFontDatabase.FixedFont)
         flash_color = QColor("#fff9c4")
 
         self._flash_generation += 1
         gen = self._flash_generation
         changed_rows = []
 
+        muted = self.attribute_table.palette().color(QPalette.Disabled, QPalette.Text)
+        bold_font = QFont()
+        bold_font.setBold(True)
+
         self.attribute_table.setRowCount(len(fields_to_show))
         new_values = {}
         for row, field in enumerate(fields_to_show):
             value = feature[field.name()]
-            value_str = "" if (value is None or value == QGIS_NULL) else str(value)
+            is_null = value is None or value == QGIS_NULL
+            value_str = QgsApplication.nullRepresentation() if is_null else str(value)
             new_values[field.name()] = value_str
 
             name_item = QTableWidgetItem(field.name())
+            name_item.setIcon(
+                QgsFields.iconForFieldType(
+                    field.type(), field.subType(), field.typeName()
+                )
+            )
+            name_item.setFont(bold_font)
             value_item = QTableWidgetItem(value_str)
-            value_item.setFont(mono)
+            if is_null:
+                italic_font = QFont()
+                italic_font.setItalic(True)
+                value_item.setFont(italic_font)
+                value_item.setForeground(QBrush(muted))
 
             if (
                 field.name() in self._last_feature_values
@@ -330,7 +358,10 @@ class CheckAKea(DockMixin):
         self.attribute_table.resizeRowsToContents()
 
         if changed_rows and self.config.get(KEY_FLASH_CHANGES, DEFAULT_FLASH_CHANGES):
-            delay = self.config.get(KEY_FLASH_CHANGES_DELAY, DEFAULT_FLASH_CHANGES_DELAY)
+            delay = self.config.get(
+                KEY_FLASH_CHANGES_DELAY, DEFAULT_FLASH_CHANGES_DELAY
+            )
+
             def clear_flash(g=gen):
                 if self._flash_generation != g:
                     return
@@ -339,6 +370,7 @@ class CheckAKea(DockMixin):
                         item = self.attribute_table.item(r, col)
                         if item:
                             item.setBackground(QBrush())
+
             QTimer.singleShot(delay, clear_flash)
 
     # ------------------------------------------------------------------ shortcuts
@@ -500,6 +532,21 @@ class CheckAKea(DockMixin):
             f"{kbd_table(list(self.config[KEY_SHORTCUTS].items()), active_value=active_value, null_active=field_is_null)}"
         )
 
+    def _validation_field_icon_html(self):
+        """Icon hinting the validation field's type, e.g. so shortcut values like
+        'True'/'False' aren't mistaken for a string field with literal text."""
+        field_name = self.config.get(KEY_VALIDATION_FIELD)
+        if not field_name or not self.session:
+            return ""
+        idx = self.session.layer.fields().indexOf(field_name)
+        if idx == -1:
+            return ""
+        field = self.session.layer.fields().field(idx)
+        icon = QgsFields.iconForFieldType(
+            field.type(), field.subType(), field.typeName()
+        )
+        return icon_to_html(icon)
+
     def _refresh_position_display(self, fid):
         """Update footer label and nav button states for fid against the cached nav order."""
         if not self.session:
@@ -520,10 +567,16 @@ class CheckAKea(DockMixin):
             self.prev_button.setEnabled(display_pos > 1)
         if self.next_button:
             self.next_button.setEnabled(not at_end)
-        end_msg = f"<br><small>{tr('End of queue. Save edits when done.')}</small>" if at_end else ""
+        end_msg = (
+            f"<br><small>{tr('End of queue. Save edits when done.')}</small>"
+            if at_end
+            else ""
+        )
+        field_icon = self._validation_field_icon_html()
         self.footer_label.setText(
             f'<table width="100%"><tr>'
             f'<td>{tr("Feature {} of {}").format(display_pos, display_total)}{end_msg}</td>'
+            f'<td align="center">{field_icon}</td>'
             f'<td align="right">FID: {fid}</td>'
             f"</tr></table>"
         )
@@ -557,9 +610,11 @@ class CheckAKea(DockMixin):
         # Validate cached reference
         if self._attr_table_view is not None:
             try:
-                if (not sip.isdeleted(self._attr_table_view)
-                        and not sip.isdeleted(self._attr_table_model)
-                        and self._attr_table_model.layer().id() == self.session.layer.id()):
+                if (
+                    not sip.isdeleted(self._attr_table_view)
+                    and not sip.isdeleted(self._attr_table_model)
+                    and self._attr_table_model.layer().id() == self.session.layer.id()
+                ):
                     return self._attr_table_view, self._attr_table_model
             except Exception:
                 pass
@@ -755,6 +810,56 @@ class CheckAKea(DockMixin):
                 tr("Write an optional comment for this feature...")
             )
         self.comment_box.blockSignals(False)
+        self._update_comment_header()
+        self._update_comment_length_hint()
+
+    def _update_comment_header(self):
+        """Comment section header: "{type icon} {field alias or name}"."""
+        if self.comment_header_label is None:
+            return
+        field_name = self.config.get(KEY_COMMENT_FIELD)
+        idx = (
+            self.session.layer.fields().indexOf(field_name)
+            if (field_name and self.session)
+            else -1
+        )
+        if idx == -1:
+            self.comment_header_label.setText(tr("Comment"))
+            return
+        field = self.session.layer.fields().field(idx)
+        icon = QgsFields.iconForFieldType(
+            field.type(), field.subType(), field.typeName()
+        )
+        display_name = self.session.layer.attributeDisplayName(idx)
+        icon_html = icon_to_html(icon, metrics=self.comment_header_label.fontMetrics())
+        self.comment_header_label.setText(f"{icon_html} {escape(display_name)}")
+
+    def _update_comment_length_hint(self):
+        """Show current/max comment length, e.g. '42/255', warning when over the limit."""
+        if self.comment_length_label is None:
+            return
+        field_name = self.config.get(KEY_COMMENT_FIELD)
+        idx = (
+            self.session.layer.fields().indexOf(field_name)
+            if (field_name and self.session)
+            else -1
+        )
+        if idx == -1 or self.comment_box is None:
+            self.comment_length_label.setText("")
+            return
+        max_len = self.session.layer.fields().field(idx).length()
+        current_len = len(self.comment_box.toPlainText())
+        if max_len > 0:
+            over = current_len > max_len
+            self.comment_length_label.setText(f"{current_len}/{max_len}")
+            color = "#b00020" if over else "gray"
+            weight = "bold" if over else "normal"
+            self.comment_length_label.setStyleSheet(
+                f"color: {color}; font-size: 10px; font-weight: {weight};"
+            )
+        else:
+            self.comment_length_label.setText(str(current_len))
+            self.comment_length_label.setStyleSheet("color: gray; font-size: 10px;")
 
     def clear_comment_box(self):
         if self.comment_box is None:
@@ -839,7 +944,8 @@ class CheckAKea(DockMixin):
                 self._cached_nav_order = [
                     master.rowToId(model.mapToSource(model.index(row, 0)).row())
                     for row in range(model.rowCount())
-                    if master.rowToId(model.mapToSource(model.index(row, 0)).row()) in session_set
+                    if master.rowToId(model.mapToSource(model.index(row, 0)).row())
+                    in session_set
                 ]
             except Exception:
                 pass
