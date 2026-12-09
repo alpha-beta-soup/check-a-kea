@@ -9,6 +9,7 @@ if isinstance(sys.modules.get("qgis.core"), MagicMock):
     pytest.skip("QGIS not available", allow_module_level=True)
 
 from qgis.core import (  # noqa: E402
+    QgsApplication,
     QgsFeature,
     QgsFeatureRequest,
     QgsGeometry,
@@ -79,6 +80,7 @@ def plugin_with_layer(qgis_iface):
     plugin = _make_plugin(qgis_iface)
     plugin.config.update(
         {
+            "layer_id": layer.id(),
             "unvalidated_filter": "validation IS NULL OR validation = ''",
             "shortcuts": {"1": "true", "2": "false", "3": "maybe"},
             "auto_advance": True,
@@ -123,7 +125,7 @@ def test_start_validation_no_layer_shows_error(qgis_iface):
         QgsProject.instance().removeMapLayer(lid)
     plugin = _make_plugin(qgis_iface)
     plugin.start_validation()
-    assert "No valid layer" in plugin.status_label.text()
+    assert "No layer configured" in plugin.status_label.text()
     plugin.unload()
 
 
@@ -131,8 +133,9 @@ def test_start_validation_missing_field_shows_error(qgis_iface):
     layer = QgsVectorLayer("Point?crs=EPSG:4326&field=other:string", "t", "memory")
     QgsProject.instance().addMapLayer(layer)
     plugin = _make_plugin(qgis_iface)
+    plugin.config["layer_id"] = layer.id()
     plugin.start_validation()
-    assert "does not exist" in plugin.status_label.text()
+    assert "not found in layer" in plugin.status_label.text()
     plugin.unload()
     QgsProject.instance().removeMapLayer(layer.id())
 
@@ -177,12 +180,16 @@ def test_previous_at_start_is_a_no_op(started_plugin):
     assert "Feature 1 of 2" in plugin.footer_label.text()
 
 
-def test_next_past_end_finishes_queue(started_plugin):
+def test_next_past_end_stays_on_last_feature(started_plugin):
+    """The queue no longer clears at the end — it stays on the last feature
+    with Next disabled, so edits can still be reviewed/saved (see commit
+    c9c1784, "End-of-queue UX: stay on last feature, disable nav buttons")."""
     plugin, _ = started_plugin
     plugin.next_feature()
-    plugin.next_feature()  # steps off the end
-    assert plugin.session is None
-    assert "Finished" in plugin.status_label.text()
+    plugin.next_feature()  # attempts to step off the end
+    assert plugin.session is not None
+    assert "Feature 2 of 2" in plugin.footer_label.text()
+    assert not plugin.next_button.isEnabled()
 
 
 # ------------------------------------------------------------------ apply_validation
@@ -226,3 +233,53 @@ def test_comment_textchanged_starts_timer(started_plugin):
     plugin._comment_save_timer.stop()
     plugin.comment_box.setPlainText("debounced")
     assert plugin._comment_save_timer.isActive()
+
+
+# ------------------------------------------------------------------ preview table
+
+
+def test_refresh_attribute_table_distinguishes_null_from_empty_string():
+    """Regression test: NULL and empty string used to both render as "",
+    making them indistinguishable in the preview panel (and silently
+    breaking flash-on-change detection between the two states, since both
+    collapsed to the same value). NULL should render as QGIS's configured
+    null representation, styled distinctly (italic).
+
+    Builds the plugin directly with a bare mock `iface` rather than going
+    through build_dock()/show_dock(), since this only exercises
+    refresh_attribute_table() and doesn't need a real main window.
+    """
+    from types import SimpleNamespace
+
+    from check_a_kea.check_a_kea import CheckAKea
+    from core.constants import KEY_DISPLAY_FIELDS
+
+    layer = QgsVectorLayer(
+        "Point?crs=EPSG:4326&field=null_field:string&field=empty_field:string",
+        "null_test_layer",
+        "memory",
+    )
+    feature = QgsFeature(layer.fields())
+    feature.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(0, 0)))
+    feature.setAttribute("null_field", None)
+    feature.setAttribute("empty_field", "")
+
+    plugin = CheckAKea(MagicMock())
+    plugin.attribute_table = plugin._build_attribute_table()
+    plugin.session = SimpleNamespace(layer=layer)
+    plugin.config[KEY_DISPLAY_FIELDS] = ["null_field", "empty_field"]
+
+    plugin.refresh_attribute_table(feature)
+
+    rows = {
+        plugin.attribute_table.item(r, 0).text(): plugin.attribute_table.item(r, 1)
+        for r in range(plugin.attribute_table.rowCount())
+    }
+    null_item = rows["null_field"]
+    empty_item = rows["empty_field"]
+
+    assert null_item.text() != empty_item.text()
+    assert null_item.text() == QgsApplication.nullRepresentation()
+    assert empty_item.text() == ""
+    assert null_item.font().italic()
+    assert not empty_item.font().italic()
